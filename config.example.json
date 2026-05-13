@@ -1,7 +1,14 @@
-{
-  "oStop": "Vilnius",
-  "dStop": "Šiauliai",
-  "oDate": "2026-05-20",
-  "minTime": "10:00",
-  "maxTime": "23:00"
-}
+[
+  {
+    "oStop": "Vilnius",
+    "dStop": "Šiauliai",
+    "oDate": "2026-05-20",
+    "minTime": "10:00",
+    "maxTime": "23:00"
+  },
+  {
+    "oStop": "Šiauliai",
+    "dStop": "Vilnius",
+    "oDate": "2026-05-22"
+  }
+]
