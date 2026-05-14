@@ -4,7 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx src/index.ts"
+    "start": "tsx src/index.ts",
+    "load": "launchctl load $HOME/Library/LaunchAgents/com.ignas.ltglink-watcher.plist",
+    "stop": "launchctl unload $HOME/Library/LaunchAgents/com.ignas.ltglink-watcher.plist",
+    "kick": "launchctl kickstart gui/$(id -u)/com.ignas.ltglink-watcher",
+    "log": "tail -F $HOME/Library/Logs/ltglink-watcher.log",
+    "status": "launchctl list | grep ltglink || echo 'not loaded'"
   },
   "devDependencies": {
     "tsx": "^4.19.0",

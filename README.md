@@ -57,40 +57,23 @@ cp config.example.json config.json
 # edit config.json
 ```
 
-## Run once
+## Commands
 
-```sh
-npm start
-```
+All ops are pnpm scripts (run from the project directory):
 
-Writes a JSON log line to stdout and updates `state.json`.
+| Command           | Action |
+|-------------------|--------|
+| `pnpm start`      | Run one tick in the foreground (writes a JSON log line, updates `state.json`). |
+| `pnpm run load`   | Register the LaunchAgent. First tick fires 20 min after load. |
+| `pnpm run stop`   | Unregister the LaunchAgent. Stops future ticks. |
+| `pnpm run kick`   | Fire one tick immediately (only works if the agent is loaded). |
+| `pnpm run log`    | `tail -F` the log file. |
+| `pnpm run status` | Show launchctl status, or `not loaded`. |
 
-## Activate the LaunchAgent
-
-The plist is installed at
-`~/Library/LaunchAgents/com.ignas.ltglink-watcher.plist` with a 20-minute
-interval.
-
-```sh
-launchctl load ~/Library/LaunchAgents/com.ignas.ltglink-watcher.plist
-launchctl list | grep ltglink         # confirm it's registered
-launchctl kickstart gui/$(id -u)/com.ignas.ltglink-watcher   # optional: fire one tick now
-tail -F ~/Library/Logs/ltglink-watcher.log                   # use -F (capital), see note below
-```
-
-The first tick fires 20 minutes after load (the plist has `RunAtLoad=false`).
-Use `kickstart` if you want to verify it works immediately.
-
-Use `tail -F`, not `tail -f` — capital `F` waits for the log file to appear
-if it doesn't exist yet (the case on a fresh setup) and reattaches if the
-file is rotated. Lowercase `-f` errors out with "No such file or directory"
-when the log hasn't been created yet.
-
-To stop:
-
-```sh
-launchctl unload ~/Library/LaunchAgents/com.ignas.ltglink-watcher.plist
-```
+Use `pnpm run log` (which uses `tail -F`, capital `F`) rather than `tail -f` —
+`-F` waits for the file to appear if missing and reattaches on rotation.
+`-f` errors out with "No such file or directory" when the log doesn't exist
+yet (the case immediately after `load` and before the first tick).
 
 ## Behavior
 
