@@ -156,21 +156,26 @@ function journeyKey(j: Journey): string {
   return `${j.Origin.PlannedDepartureDateTime}|${codes}`;
 }
 
-function notify(title: string, subtitle: string, url: string): void {
-  const result = spawnSync(
-    "terminal-notifier",
-    [
-      "-title", title,
-      "-subtitle", subtitle,
-      "-message", "Click to open LTG Link",
-      "-open", url,
-      "-sound", "default",
-      "-group", "ltglink-watcher",
-    ],
-    { stdio: "ignore" },
-  );
+function escapeAppleScriptString(s: string): string {
+  return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+function notify(title: string, subtitle: string, message: string): void {
+  const script =
+    `display notification "${escapeAppleScriptString(message)}"` +
+    ` with title "${escapeAppleScriptString(title)}"` +
+    ` subtitle "${escapeAppleScriptString(subtitle)}"` +
+    ` sound name "default"`;
+  const result = spawnSync("osascript", ["-e", script], { stdio: "ignore" });
   if (result.error || result.status !== 0) {
-    warn({ warn: "terminal-notifier failed", status: result.status, err: result.error?.message });
+    warn({ warn: "osascript failed", status: result.status, err: result.error?.message });
+  }
+}
+
+function openUrl(url: string): void {
+  const result = spawnSync("open", [url], { stdio: "ignore" });
+  if (result.error || result.status !== 0) {
+    warn({ warn: "open url failed", url, status: result.status, err: result.error?.message });
   }
 }
 
@@ -224,8 +229,9 @@ async function runWatcher(
   for (const m of newMatches) {
     const t = timeOf(m.Origin.PlannedDepartureDateTime);
     const title = `${STOP_NAME_BY_ID[oStopId]}→${STOP_NAME_BY_ID[dStopId]} ${t} — €${m.PriceFrom.toFixed(2)}`;
-    notify(title, `oDate ${w.oDate}`, siteUrl);
+    notify(title, `oDate ${w.oDate}`, "Opening LTG Link…");
   }
+  if (newMatches.length > 0) openUrl(siteUrl);
 
   nextState[key] = { availableIds: currentIds };
 

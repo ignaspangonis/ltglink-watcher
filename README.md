@@ -50,12 +50,14 @@ Hardcoded (not configurable): fare class `BONUS_SCHEME_GROUP.ADULT × 1`, curren
 ## Setup
 
 ```sh
-brew install terminal-notifier
 cd ~/Documents/Projects/Personal/ltglink-watcher
-npm install
+pnpm install
 cp config.example.json config.json
 # edit config.json
 ```
+
+No external notification tool is required — banners are dispatched via
+`osascript` (built into macOS) and the booking page is opened via `open`.
 
 ## Commands
 
@@ -81,7 +83,11 @@ yet (the case immediately after `load` and before the first tick).
   (both ends inclusive). Defaults: `minTime=10:00`, `maxTime=23:00`.
 - Dedup: `state.json` tracks IDs that matched on the previous tick. A journey
   re-notifies if it sells out and reappears.
-- Auto-stop: once `today > oDate` (in `Europe/Vilnius`), the script exits 0
+- Notifications: one `osascript` banner per new matching journey (title is
+  `oStop→dStop HH:mm — €PriceFrom`). If a tick produces any new matches for a
+  watcher, the booking page for that watcher is opened in the default browser
+  once.
+- Auto-stop: once `today > oDate` (in `Europe/Vilnius`), the watcher is skipped
   without calling the API. The LaunchAgent stays loaded.
 - Errors: non-2xx or network failure → log to stderr and exit non-zero. The
   next 20-minute tick is the retry.
