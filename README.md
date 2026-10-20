@@ -1,12 +1,46 @@
 # ltglink-watcher
 
-Watches LTG Link train availability for a given route/date and fires a macOS
-banner when a journey within the configured time window becomes bookable.
-Designed to be run by `launchd` every 20 minutes.
+Watches LTG Link train availability for a given route/date and alerts you
+when a journey within the configured time window becomes bookable.
+
+Two ways to run it, every 20 minutes:
+
+- **GitHub Actions** (recommended): runs in the cloud and sends a phone push
+  via [ntfy](https://ntfy.sh). Works while your Mac is off.
+- **launchd** on macOS: shows a macOS banner and opens the booking page.
+
+## Run on GitHub Actions
+
+1. Install the ntfy app ([iOS](https://apps.apple.com/app/ntfy/id1625396347),
+   [Android](https://play.google.com/store/apps/details?id=io.heckel.ntfy)) and
+   subscribe to a random topic, e.g. `ltg-$(openssl rand -hex 8)`. Anyone who
+   knows the topic can read your alerts, so keep it secret.
+2. Save the topic as a repo secret:
+   `gh secret set NTFY_TOPIC --body <topic>`
+3. Save the watchers as a repo variable (same format as `config.json`):
+   `gh variable set WATCHERS_JSON < config.json`
+4. Run it once by hand to check: `gh workflow run watch.yml`, then
+   `gh run watch`.
+
+`.github/workflows/watch.yml` runs every 20 minutes. GitHub often starts
+scheduled runs a few minutes late. Seen journeys are kept in `state.json`
+through the Actions cache, so you get one alert per journey.
+
+To stop: `gh variable delete WATCHERS_JSON`. Runs are skipped while the
+variable is missing.
+
+Notes:
+
+- Logs in a public repo are public. They show the route and date of each
+  watcher.
+- A failed run (API down, ntfy down) emails you through GitHub. The next run
+  retries. A failed alert is sent again on the next run.
+- GitHub turns off scheduled workflows after 60 days with no commits.
 
 ## Configuration
 
-`config.json` (copy from `config.example.json`) is a JSON **array** of watchers.
+Config comes from the `WATCHERS_JSON` env var if set, otherwise from
+`config.json` (copy from `config.example.json`). It is a JSON **array** of watchers.
 Each tick calls the API once per watcher. State is keyed per watcher, so they
 don't interfere. Each watcher object has these fields:
 
@@ -47,7 +81,7 @@ run. The script's exit code is non-zero if any watcher failed.
 Hardcoded (not configurable): fare class `BONUS_SCHEME_GROUP.ADULT × 1`, currency
 `EUR`, outbound one-way, locale `lt-lt`.
 
-## Setup
+## Run locally (launchd)
 
 ```sh
 cd ~/Documents/Projects/Personal/ltglink-watcher
@@ -66,6 +100,8 @@ All ops are pnpm scripts (run from the project directory):
 | Command           | Action |
 |-------------------|--------|
 | `pnpm start`      | Run one tick in the foreground (writes a JSON log line, updates `state.json`). |
+| `pnpm test`       | Run unit tests. |
+| `pnpm typecheck`  | Type-check `src/` and `test/`. |
 | `pnpm run load`   | Register the LaunchAgent. First tick fires 20 min after load. |
 | `pnpm run stop`   | Unregister the LaunchAgent. Stops future ticks. |
 | `pnpm run kick`   | Fire one tick immediately (only works if the agent is loaded). |
@@ -83,10 +119,14 @@ yet (the case immediately after `load` and before the first tick).
   (both ends inclusive). Defaults: `minTime=10:00`, `maxTime=23:00`.
 - Dedup: `state.json` tracks IDs that matched on the previous tick. A journey
   re-notifies if it sells out and reappears.
-- Notifications: one `osascript` banner per new matching journey (title is
-  `oStop→dStop HH:mm — €PriceFrom`). If a tick produces any new matches for a
-  watcher, the booking page for that watcher is opened in the default browser
-  once.
+- Notifications: one alert per new matching journey (title is
+  `oStop→dStop HH:mm — €PriceFrom`).
+  - `NTFY_TOPIC` set: an ntfy push to `NTFY_SERVER` (default
+    `https://ntfy.sh`). Tapping it opens the booking page.
+  - `NTFY_TOPIC` not set: an `osascript` banner, then the booking page opens in
+    the default browser once per watcher.
+- Failed alerts: if ntfy fails, the watcher keeps its previous state, so the
+  alert is sent again on the next tick.
 - Auto-stop: once `today > oDate` (in `Europe/Vilnius`), the watcher is skipped
   without calling the API. The LaunchAgent stays loaded.
 - Errors: non-2xx or network failure → log to stderr and exit non-zero. The
