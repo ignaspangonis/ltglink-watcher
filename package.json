@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "start": "tsx src/index.ts",
+    "test": "tsx --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
     "load": "launchctl load $HOME/Library/LaunchAgents/com.ignas.ltglink-watcher.plist",
     "stop": "launchctl unload $HOME/Library/LaunchAgents/com.ignas.ltglink-watcher.plist",
     "kick": "launchctl kickstart gui/$(id -u)/com.ignas.ltglink-watcher",
@@ -15,5 +17,6 @@
     "tsx": "^4.19.0",
     "typescript": "^5.5.0",
     "@types/node": "^20.0.0"
-  }
+  },
+  "packageManager": "pnpm@11.11.0"
 }
