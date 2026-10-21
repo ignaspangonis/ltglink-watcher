@@ -5,9 +5,9 @@ when a journey within the configured time window becomes bookable.
 
 Two ways to run it:
 
-- **GitHub Actions** (recommended): checks every 5 minutes in the cloud and
+- **GitHub Actions** (recommended): checks every minute in the cloud and
   sends a phone push via [ntfy](https://ntfy.sh). Works while your Mac is off.
-- **launchd** on macOS: checks every 5 minutes while the Mac is awake, shows a
+- **launchd** on macOS: checks every minute while the Mac is awake, shows a
   macOS banner, and opens the booking page.
 
 ## Run on GitHub Actions
@@ -25,7 +25,7 @@ Two ways to run it:
 
 GitHub often runs schedules hours late, so the workflow does not rely on them.
 Each run of `.github/workflows/watch.yml` loops for 5.5 hours and checks every
-5 minutes (`scripts/watch-loop.sh`). Then it starts the next run itself. The
+minute (`scripts/watch-loop.sh`). Then it starts the next run itself. The
 schedule at minutes 7 and 37 is only a backup that restarts the chain if it
 breaks. Runs never overlap. Seen journeys are kept in `state.json` through the
 Actions cache, so you get one alert per journey.
@@ -38,7 +38,7 @@ Notes:
 
 - Logs in a public repo are public. They show the route and date of each
   watcher.
-- A failed check (API down, ntfy down) is retried 5 minutes later. A failed
+- A failed check (API down, ntfy down) is retried a minute later. A failed
   alert is sent again on the next check. A run fails, and GitHub emails you,
   only if every check in it failed.
 - GitHub turns off scheduled workflows after 60 days with no commits.

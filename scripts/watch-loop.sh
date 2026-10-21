@@ -2,7 +2,7 @@
 set -uo pipefail
 
 loop_seconds=${LOOP_SECONDS:-19800}
-tick_seconds=${TICK_SECONDS:-300}
+tick_seconds=${TICK_SECONDS:-60}
 end=$((SECONDS + loop_seconds))
 ok=0
 failed=0
