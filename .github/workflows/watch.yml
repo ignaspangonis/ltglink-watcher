@@ -40,7 +40,7 @@ jobs:
           WATCHERS_JSON: ${{ vars.WATCHERS_JSON }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           LOOP_SECONDS: ${{ inputs.loop_seconds || 19800 }}
-          TICK_SECONDS: 300
+          TICK_SECONDS: 60
       - uses: actions/cache/save@v6
         if: always()
         with:
