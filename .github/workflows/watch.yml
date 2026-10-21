@@ -4,6 +4,10 @@ on:
   schedule:
     - cron: "7,37 * * * *"
   workflow_dispatch:
+    inputs:
+      loop_seconds:
+        description: How long this run checks before it starts the next run
+        default: "19800"
 
 concurrency:
   group: watch
@@ -35,7 +39,7 @@ jobs:
         env:
           WATCHERS_JSON: ${{ vars.WATCHERS_JSON }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          LOOP_SECONDS: 19800
+          LOOP_SECONDS: ${{ inputs.loop_seconds || 19800 }}
           TICK_SECONDS: 300
       - uses: actions/cache/save@v6
         if: always()
