@@ -3,11 +3,12 @@
 Watches LTG Link train availability for a given route/date and alerts you
 when a journey within the configured time window becomes bookable.
 
-Two ways to run it, every 20 minutes:
+Two ways to run it:
 
-- **GitHub Actions** (recommended): runs in the cloud and sends a phone push
-  via [ntfy](https://ntfy.sh). Works while your Mac is off.
-- **launchd** on macOS: shows a macOS banner and opens the booking page.
+- **GitHub Actions** (recommended): checks every 5 minutes in the cloud and
+  sends a phone push via [ntfy](https://ntfy.sh). Works while your Mac is off.
+- **launchd** on macOS: checks every 5 minutes while the Mac is awake, shows a
+  macOS banner, and opens the booking page.
 
 ## Run on GitHub Actions
 
@@ -22,19 +23,24 @@ Two ways to run it, every 20 minutes:
 4. Run it once by hand to check: `gh workflow run watch.yml`, then
    `gh run watch`.
 
-`.github/workflows/watch.yml` runs every 20 minutes. GitHub often starts
-scheduled runs a few minutes late. Seen journeys are kept in `state.json`
-through the Actions cache, so you get one alert per journey.
+GitHub often runs schedules hours late, so the workflow does not rely on them.
+Each run of `.github/workflows/watch.yml` loops for 5.5 hours and checks every
+5 minutes (`scripts/watch-loop.sh`). Then it starts the next run itself. The
+schedule at minutes 7 and 37 is only a backup that restarts the chain if it
+breaks. Runs never overlap. Seen journeys are kept in `state.json` through the
+Actions cache, so you get one alert per journey.
 
-To stop: `gh variable delete WATCHERS_JSON`. Runs are skipped while the
-variable is missing.
+To stop: `gh variable delete WATCHERS_JSON`, then cancel the running loop with
+`gh run cancel <id>`. Runs are skipped while the variable is missing. A
+cancelled run does not start a new one.
 
 Notes:
 
 - Logs in a public repo are public. They show the route and date of each
   watcher.
-- A failed run (API down, ntfy down) emails you through GitHub. The next run
-  retries. A failed alert is sent again on the next run.
+- A failed check (API down, ntfy down) is retried 5 minutes later. A failed
+  alert is sent again on the next check. A run fails, and GitHub emails you,
+  only if every check in it failed.
 - GitHub turns off scheduled workflows after 60 days with no commits.
 
 ## Configuration
@@ -102,7 +108,7 @@ All ops are pnpm scripts (run from the project directory):
 | `pnpm start`      | Run one tick in the foreground (writes a JSON log line, updates `state.json`). |
 | `pnpm test`       | Run unit tests. |
 | `pnpm typecheck`  | Type-check `src/` and `test/`. |
-| `pnpm run load`   | Register the LaunchAgent. First tick fires 20 min after load. |
+| `pnpm run load`   | Register the LaunchAgent. |
 | `pnpm run stop`   | Unregister the LaunchAgent. Stops future ticks. |
 | `pnpm run kick`   | Fire one tick immediately (only works if the agent is loaded). |
 | `pnpm run log`    | `tail -F` the log file. |
@@ -130,4 +136,4 @@ yet (the case immediately after `load` and before the first tick).
 - Auto-stop: once `today > oDate` (in `Europe/Vilnius`), the watcher is skipped
   without calling the API. The LaunchAgent stays loaded.
 - Errors: non-2xx or network failure → log to stderr and exit non-zero. The
-  next 20-minute tick is the retry.
+  next tick is the retry.

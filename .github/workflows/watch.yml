@@ -2,7 +2,7 @@ name: watch
 
 on:
   schedule:
-    - cron: "*/20 * * * *"
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -11,12 +11,13 @@ concurrency:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   watch:
     if: vars.WATCHERS_JSON != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -30,12 +31,19 @@ jobs:
           path: state.json
           key: state-${{ github.run_id }}
           restore-keys: state-
-      - run: pnpm start
+      - run: scripts/watch-loop.sh
         env:
           WATCHERS_JSON: ${{ vars.WATCHERS_JSON }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          LOOP_SECONDS: 19800
+          TICK_SECONDS: 300
       - uses: actions/cache/save@v6
         if: always()
         with:
           path: state.json
           key: state-${{ github.run_id }}-${{ github.run_attempt }}
+      - if: success() || failure()
+        run: gh workflow run watch.yml --ref "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
