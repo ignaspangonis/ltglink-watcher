@@ -43,6 +43,16 @@ Notes:
   only if every check in it failed.
 - GitHub turns off scheduled workflows after 60 days with no commits.
 
+## Runner for a private site
+
+`.github/workflows/runner.yml` is separate from the watcher above. It asks a
+private site which LTG Link searches to run, runs them once a minute, and posts
+the answers back (`scripts/runner.mjs`). It signs in with GitHub's OIDC token,
+so there is no shared key. It needs one repo secret, `SITE_URL`, and does
+nothing without it. Its logs show only counts and HTTP statuses.
+
+To stop it: `gh secret delete SITE_URL`, then `gh run cancel <id>`.
+
 ## Configuration
 
 Config comes from the `WATCHERS_JSON` env var if set, otherwise from
