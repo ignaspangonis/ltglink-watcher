@@ -2,15 +2,15 @@ name: runner
 
 # Runs the LTG Link searches that a private site asks for. See scripts/runner.mjs.
 # Needs the repo secret SITE_URL. Without it, runs stop at once and don't restart.
+#
+# Each run checks once, waits, and starts the next run: about every 10 minutes, and no checks
+# from 23:00 to 8:00 in Vilnius. The chain does this because GitHub starts schedules hours late.
 
 on:
   schedule:
     - cron: "17,47 * * * *" # backup that restarts the chain if it breaks
   workflow_dispatch:
     inputs:
-      loop_seconds:
-        description: How long this run checks before it starts the next run
-        default: "19800"
       chain:
         description: Start the next run when this one ends
         type: boolean
@@ -20,17 +20,20 @@ concurrency:
   group: runner
   cancel-in-progress: false
 
-permissions:
-  contents: read
-  actions: write # start the next run
-  id-token: write # sign in to the site
+permissions: {}
 
 jobs:
-  run:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # sign in to the site
     env:
       SITE_URL: ${{ secrets.SITE_URL }}
+    outputs:
+      wait: ${{ steps.check.outputs.wait }}
+      next_at: ${{ steps.check.outputs.next_at }}
     steps:
       - if: env.SITE_URL != ''
         uses: actions/checkout@v7
@@ -39,12 +42,26 @@ jobs:
         with:
           node-version: 24
       - if: env.SITE_URL != ''
+        id: check
         run: node scripts/runner.mjs
+
+  next:
+    needs: check
+    if: ${{ !cancelled() && needs.check.outputs.wait != '' && (github.event_name == 'schedule' || inputs.chain) }}
+    # These environments have a wait timer, so waiting doesn't occupy a machine.
+    environment: ${{ needs.check.outputs.wait == '60' && 'wait-1-hour' || 'wait-10-minutes' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      actions: write # start the next run
+    steps:
+      # Does nothing after the timer. Without a timer, it keeps the runs from restarting at once.
+      - run: |
+          left=$(( NEXT_AT - $(date +%s) ))
+          if [ "$left" -gt 0 ]; then sleep "$left"; fi
         env:
-          LOOP_SECONDS: ${{ inputs.loop_seconds || 19800 }}
-          TICK_SECONDS: 60
-      - if: (success() || failure()) && env.SITE_URL != '' && (github.event_name == 'schedule' || inputs.chain)
-        run: gh workflow run runner.yml --ref "$GITHUB_REF_NAME"
+          NEXT_AT: ${{ needs.check.outputs.next_at }}
+      - run: gh workflow run runner.yml --ref "$GITHUB_REF_NAME"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

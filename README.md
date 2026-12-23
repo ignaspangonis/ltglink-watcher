@@ -46,10 +46,15 @@ Notes:
 ## Runner for a private site
 
 `.github/workflows/runner.yml` is separate from the watcher above. It asks a
-private site which LTG Link searches to run, runs them once a minute, and posts
+private site which LTG Link searches to run, runs them about every 10 minutes, and posts
 the answers back (`scripts/runner.mjs`). It signs in with GitHub's OIDC token,
 so there is no shared key. It needs one repo secret, `SITE_URL`, and does
 nothing without it. Its logs show only counts and HTTP statuses.
+
+Each run checks once and starts the next one about 10 minutes later. There are
+no checks from 23:00 to 8:00 in Vilnius. The wait uses two environments with a
+wait timer, `wait-10-minutes` (10) and `wait-1-hour` (60, at night), so no
+machine sits idle. Without the timers it still works, but the machine waits.
 
 To stop it: `gh secret delete SITE_URL`, then `gh run cancel <id>`.
 

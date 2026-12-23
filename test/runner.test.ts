@@ -1,9 +1,8 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 // @ts-expect-error plain JS script without types
-import { tick, trim } from "../scripts/runner.mjs";
+import { isQuiet, tick, trim, waitMinutes } from "../scripts/runner.mjs";
 
 const env = {
   SITE_URL: "https://site.test/",
@@ -55,10 +54,33 @@ describe("runner", () => {
     assert.doesNotMatch(down.posted()[0].body, /ltglink/);
   });
 
+  test("no checks from 23:00 to 8:00 in Vilnius, in winter and summer", () => {
+    const quiet: Array<[string, boolean]> = [
+      ["2026-12-23T20:59:00Z", false], // 22:59
+      ["2026-12-23T21:00:00Z", true], // 23:00
+      ["2026-12-24T05:59:00Z", true], // 07:59
+      ["2026-12-24T06:00:00Z", false], // 08:00
+      ["2026-07-01T19:59:00Z", false], // 22:59 in summer
+      ["2026-07-01T20:00:00Z", true],
+      ["2026-07-01T04:59:00Z", true],
+      ["2026-07-01T05:00:00Z", false],
+    ];
+    for (const [at, expected] of quiet) assert.equal(isQuiet(new Date(at)), expected, at);
+  });
+
+  test("waits 10 minutes by day, and in longer steps at night without passing 8:00", () => {
+    assert.equal(waitMinutes(new Date("2026-12-23T12:00:00Z")), 10);
+    assert.equal(waitMinutes(new Date("2026-12-23T21:05:00Z")), 60);
+    assert.equal(waitMinutes(new Date("2026-12-23T22:30:00Z")), 60); // 00:30
+    assert.equal(waitMinutes(new Date("2026-12-24T05:00:00Z")), 60); // 07:00
+    assert.equal(waitMinutes(new Date("2026-12-24T05:01:00Z")), 10);
+  });
+
   test("the public log never shows the site or the search", () => {
-    const script = fileURLToPath(new URL("../scripts/runner.mjs", import.meta.url));
-    const out = spawnSync(process.execPath, [script], {
-      env: { PATH: process.env.PATH, ...env, SITE_URL: "https://private-site.invalid", ACTIONS_ID_TOKEN_REQUEST_URL: "http://127.0.0.1:1/t", LOOP_SECONDS: "0" },
+    const script = new URL("../scripts/runner.mjs", import.meta.url).href;
+    const noon = `import { main } from "${script}"; await main(new Date("2026-12-23T12:00:00Z"));`;
+    const out = spawnSync(process.execPath, ["--input-type=module", "-e", noon], {
+      env: { PATH: process.env.PATH, ...env, SITE_URL: "https://private-site.invalid", ACTIONS_ID_TOKEN_REQUEST_URL: "http://127.0.0.1:1/t" },
       encoding: "utf8",
     });
     assert.equal(out.status, 1);
