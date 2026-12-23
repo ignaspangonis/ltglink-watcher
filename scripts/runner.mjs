@@ -4,6 +4,8 @@
 // GitHub issues to the workflow, so there is no shared key. This repo's logs are public, so
 // it prints only counts and statuses: never a URL, route, date or response.
 
+import { appendFileSync } from "node:fs";
+
 const AUDIENCE = "ltglink-watcher";
 const LTG_PREFIX = "https://bilietas.ltglink.lt/api/";
 const USER_AGENT = "ltglink-watcher/1.0 (personal seat alerts)";
@@ -53,7 +55,7 @@ async function search(url, fetchFn) {
 }
 
 /** One round. Returns the LTG Link statuses, which are safe to print. */
-export async function tick(env, fetchFn = fetch) {
+export async function tick(env, fetchFn = fetch, clock = () => new Date()) {
   const site = env.SITE_URL.replace(/\/+$/, "");
   const auth = { Authorization: `Bearer ${await oidcToken(env, fetchFn)}` };
   const list = await fetchFn(`${site}/api/runner/jobs`, { headers: auth, signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -62,6 +64,7 @@ export async function tick(env, fetchFn = fetch) {
 
   const results = [];
   for (const { url } of jobs) {
+    if (isQuiet(clock())) break;
     if (url.startsWith(LTG_PREFIX)) results.push(await search(url, fetchFn));
   }
   if (results.length > 0) {
@@ -76,28 +79,54 @@ export async function tick(env, fetchFn = fetch) {
   return results.map((r) => r.status);
 }
 
-async function main() {
-  const loopMs = Number(process.env.LOOP_SECONDS || 19800) * 1000;
-  const tickMs = Number(process.env.TICK_SECONDS || 60) * 1000;
-  const end = Date.now() + loopMs;
-  let ok = 0;
-  let failed = 0;
-  for (;;) {
-    const started = Date.now();
-    try {
-      const statuses = await tick(process.env);
-      ok++;
-      console.log(JSON.stringify({ ts: new Date().toISOString(), searches: statuses.length, statuses }));
-    } catch (err) {
-      failed++;
-      const safe = /^(token request|site) returned/.test(err.message) ? err.message : err.name;
-      console.error(JSON.stringify({ ts: new Date().toISOString(), error: safe }));
-    }
-    if (started + tickMs >= end) break;
-    await new Promise((r) => setTimeout(r, Math.max(0, started + tickMs - Date.now())));
+/** Minutes since midnight in Vilnius. */
+function vilniusMinutes(now) {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Vilnius",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  })
+    .format(now)
+    .split(":")
+    .map(Number);
+  return h * 60 + m;
+}
+
+const DAY_STARTS = 8 * 60;
+const DAY_ENDS = 23 * 60;
+
+/** No checks at night. */
+export function isQuiet(now) {
+  const m = vilniusMinutes(now);
+  return m < DAY_STARTS || m >= DAY_ENDS;
+}
+
+/** How long to wait before the next run. Matches the workflow's two waiting environments. */
+export function waitMinutes(now) {
+  const untilDay = (DAY_STARTS - vilniusMinutes(now) + 1440) % 1440;
+  return isQuiet(now) && untilDay >= 60 ? 60 : 10;
+}
+
+export async function main(now = new Date()) {
+  const ts = now.toISOString();
+  const wait = waitMinutes(now);
+  if (process.env.GITHUB_OUTPUT) {
+    const nextAt = Math.floor(now.getTime() / 1000) + wait * 60;
+    appendFileSync(process.env.GITHUB_OUTPUT, `wait=${wait}\nnext_at=${nextAt}\n`);
   }
-  console.log(JSON.stringify({ event: "loop_done", ok, failed }));
-  if (ok === 0) process.exit(1);
+  if (isQuiet(now)) {
+    console.log(JSON.stringify({ ts, skipped: "night" }));
+    return;
+  }
+  try {
+    const statuses = await tick(process.env);
+    console.log(JSON.stringify({ ts, searches: statuses.length, statuses }));
+  } catch (err) {
+    const safe = /^(token request|site) returned/.test(err.message) ? err.message : err.name;
+    console.error(JSON.stringify({ ts, error: safe }));
+    process.exitCode = 1;
+  }
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) await main();
