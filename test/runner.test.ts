@@ -66,7 +66,18 @@ describe("runner", () => {
     assert.doesNotMatch(out.stdout + out.stderr, /private-site|127\.0\.0\.1/);
   });
 
-  test("trim copes with an empty answer", () => {
-    assert.equal(trim("{}"), '{"Journeys":[]}');
+  test("an answer without a journey list is reported as a failure, not as no trains", async () => {
+    for (const body of ["{}", "null", '{"Journeys":null}', "<html>"]) {
+      const f = fake([LTG], () => new Response(body));
+      assert.deepEqual(await tick(env, f.fetchFn), [0]);
+      assert.match(f.posted()[0].body, /no usable answer/);
+    }
+    assert.equal(trim('{"Journeys":[]}'), '{"Journeys":[]}');
+  });
+
+  test("does not follow redirects away from LTG Link", async () => {
+    const f = fake([LTG], () => Response.json({ Journeys: [] }));
+    await tick(env, f.fetchFn);
+    assert.equal(f.calls.find((c) => c.url === LTG)?.init?.redirect, "error");
   });
 });

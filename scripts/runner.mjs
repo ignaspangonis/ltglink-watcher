@@ -23,8 +23,10 @@ export async function oidcToken(env, fetchFn = fetch) {
 /** Only the fields the site reads, to keep its work small. */
 export function trim(text) {
   const data = JSON.parse(text);
+  // Not the same as "no trains", so don't send it on as an empty list.
+  if (!Array.isArray(data?.Journeys)) throw new TypeError("no journey list");
   return JSON.stringify({
-    Journeys: (data.Journeys ?? []).map((j) => ({
+    Journeys: data.Journeys.map((j) => ({
       Id: j.Id,
       Origin: { PlannedDepartureDateTime: j.Origin?.PlannedDepartureDateTime },
       Destination: { PlannedArrivalDateTime: j.Destination?.PlannedArrivalDateTime },
@@ -39,6 +41,7 @@ async function search(url, fetchFn) {
   try {
     const res = await fetchFn(url, {
       headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+      redirect: "error",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const text = await res.text();

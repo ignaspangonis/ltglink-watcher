@@ -43,7 +43,7 @@ jobs:
         env:
           LOOP_SECONDS: ${{ inputs.loop_seconds || 19800 }}
           TICK_SECONDS: 60
-      - if: (success() || failure()) && env.SITE_URL != '' && inputs.chain != false
+      - if: (success() || failure()) && env.SITE_URL != '' && (github.event_name == 'schedule' || inputs.chain)
         run: gh workflow run runner.yml --ref "$GITHUB_REF_NAME"
         env:
           GH_TOKEN: ${{ github.token }}
