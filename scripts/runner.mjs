@@ -55,7 +55,7 @@ async function search(url, fetchFn) {
 }
 
 /** One round. Returns the LTG Link statuses, which are safe to print. */
-export async function tick(env, fetchFn = fetch) {
+export async function tick(env, fetchFn = fetch, clock = () => new Date()) {
   const site = env.SITE_URL.replace(/\/+$/, "");
   const auth = { Authorization: `Bearer ${await oidcToken(env, fetchFn)}` };
   const list = await fetchFn(`${site}/api/runner/jobs`, { headers: auth, signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -64,6 +64,7 @@ export async function tick(env, fetchFn = fetch) {
 
   const results = [];
   for (const { url } of jobs) {
+    if (isQuiet(clock())) break;
     if (url.startsWith(LTG_PREFIX)) results.push(await search(url, fetchFn));
   }
   if (results.length > 0) {

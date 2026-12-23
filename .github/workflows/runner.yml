@@ -32,9 +32,12 @@ jobs:
     env:
       SITE_URL: ${{ secrets.SITE_URL }}
     outputs:
+      configured: ${{ steps.config.outputs.configured }}
       wait: ${{ steps.check.outputs.wait }}
       next_at: ${{ steps.check.outputs.next_at }}
     steps:
+      - id: config
+        run: echo "configured=${{ env.SITE_URL != '' }}" >> "$GITHUB_OUTPUT"
       - if: env.SITE_URL != ''
         uses: actions/checkout@v7
       - if: env.SITE_URL != ''
@@ -47,7 +50,8 @@ jobs:
 
   next:
     needs: check
-    if: ${{ !cancelled() && needs.check.outputs.wait != '' && (github.event_name == 'schedule' || inputs.chain) }}
+    # Also after a failed check, whose outputs can be missing: the chain must not stop.
+    if: ${{ !cancelled() && needs.check.outputs.configured != 'false' && (github.event_name == 'schedule' || inputs.chain) }}
     # These environments have a wait timer, so waiting doesn't occupy a machine.
     environment: ${{ needs.check.outputs.wait == '60' && 'wait-1-hour' || 'wait-10-minutes' }}
     runs-on: ubuntu-latest
@@ -57,11 +61,17 @@ jobs:
     steps:
       # Does nothing after the timer. Without a timer, it keeps the runs from restarting at once.
       - run: |
-          left=$(( NEXT_AT - $(date +%s) ))
+          now=$(date +%s)
+          left=$(( ${NEXT_AT:-$(( now + 600 ))} - now ))
           if [ "$left" -gt 0 ]; then sleep "$left"; fi
         env:
           NEXT_AT: ${{ needs.check.outputs.next_at }}
-      - run: gh workflow run runner.yml --ref "$GITHUB_REF_NAME"
+      - run: |
+          for pause in 10 30 60 120 0; do
+            gh workflow run runner.yml --ref "$GITHUB_REF_NAME" && exit 0
+            sleep "$pause"
+          done
+          exit 1
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
