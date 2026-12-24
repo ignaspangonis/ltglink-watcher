@@ -11,13 +11,34 @@ const LTG_PREFIX = "https://bilietas.ltglink.lt/api/";
 const USER_AGENT = "ltglink-watcher/1.0 (personal seat alerts)";
 const TIMEOUT_MS = 20_000;
 
-export async function oidcToken(env, fetchFn = fetch) {
+const RETRY_PAUSES_MS = [10_000, 20_000];
+const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Up to two more tries after a server error or a lost connection. Other answers count as
+ * answers: a refusal (403, 429) means no, so it waits for the next run.
+ */
+async function withRetries(request, sleep, mayRetry = () => true) {
+  for (let attempt = 0; ; attempt++) {
+    const last = attempt >= RETRY_PAUSES_MS.length;
+    try {
+      const res = await request();
+      if (res.status < 500 || last) return res;
+      await sleep(RETRY_PAUSES_MS[attempt]);
+      if (!mayRetry()) return res;
+    } catch (err) {
+      if (last) throw err;
+      await sleep(RETRY_PAUSES_MS[attempt]);
+      if (!mayRetry()) throw err;
+    }
+  }
+}
+
+export async function oidcToken(env, fetchFn = fetch, sleep = realSleep) {
   const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
   url.searchParams.set("audience", AUDIENCE);
-  const res = await fetchFn(url, {
-    headers: { Authorization: `Bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const headers = { Authorization: `Bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` };
+  const res = await withRetries(() => fetchFn(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) }), sleep);
   if (!res.ok) throw new Error(`token request returned ${res.status}`);
   return (await res.json()).value;
 }
@@ -39,13 +60,15 @@ export function trim(text) {
   });
 }
 
-async function search(url, fetchFn) {
+async function search(url, fetchFn, clock, sleep) {
   try {
-    const res = await fetchFn(url, {
-      headers: { Accept: "application/json", "User-Agent": USER_AGENT },
-      redirect: "error",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    const request = () =>
+      fetchFn(url, {
+        headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+        redirect: "error",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    const res = await withRetries(request, sleep, () => !isQuiet(clock()));
     const text = await res.text();
     return { url, status: res.status, body: res.ok ? trim(text) : text.slice(0, 200) };
   } catch (err) {
@@ -55,17 +78,20 @@ async function search(url, fetchFn) {
 }
 
 /** One round. Returns the LTG Link statuses, which are safe to print. */
-export async function tick(env, fetchFn = fetch, clock = () => new Date()) {
+export async function tick(env, fetchFn = fetch, clock = () => new Date(), sleep = realSleep) {
   const site = env.SITE_URL.replace(/\/+$/, "");
-  const auth = { Authorization: `Bearer ${await oidcToken(env, fetchFn)}` };
-  const list = await fetchFn(`${site}/api/runner/jobs`, { headers: auth, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const auth = { Authorization: `Bearer ${await oidcToken(env, fetchFn, sleep)}` };
+  const list = await withRetries(
+    () => fetchFn(`${site}/api/runner/jobs`, { headers: auth, signal: AbortSignal.timeout(TIMEOUT_MS) }),
+    sleep,
+  );
   if (!list.ok) throw new Error(`site returned ${list.status} for the job list`);
   const { jobs } = await list.json();
 
   const results = [];
   for (const { url } of jobs) {
     if (isQuiet(clock())) break;
-    if (url.startsWith(LTG_PREFIX)) results.push(await search(url, fetchFn));
+    if (url.startsWith(LTG_PREFIX)) results.push(await search(url, fetchFn, clock, sleep));
   }
   if (results.length > 0) {
     const post = await fetchFn(`${site}/api/runner/results`, {
@@ -108,7 +134,7 @@ export function waitMinutes(now) {
   return isQuiet(now) && untilDay >= 60 ? 60 : 10;
 }
 
-export async function main(now = new Date()) {
+export async function main(now = new Date(), sleep = realSleep) {
   const ts = now.toISOString();
   const wait = waitMinutes(now);
   if (process.env.GITHUB_OUTPUT) {
@@ -120,7 +146,7 @@ export async function main(now = new Date()) {
     return;
   }
   try {
-    const statuses = await tick(process.env);
+    const statuses = await tick(process.env, fetch, undefined, sleep);
     console.log(JSON.stringify({ ts, searches: statuses.length, statuses }));
   } catch (err) {
     const safe = /^(token request|site) returned/.test(err.message) ? err.message : err.name;
