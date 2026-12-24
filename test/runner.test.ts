@@ -124,6 +124,14 @@ describe("runner", () => {
       for (const code of [403, 429]) assert.equal((await run([status(code), ok])).tries(), 1);
     });
 
+    test("a refusal whose text breaks off is still a refusal", async () => {
+      const cut = () =>
+        new Response(new ReadableStream({ start: (c) => c.error(new TypeError("cut off")) }), { status: 403 });
+      const r = await run([cut, ok]);
+      assert.deepEqual(r.statuses, [403]);
+      assert.equal(r.tries(), 1);
+    });
+
     test("does not retry into the night", async () => {
       const start = Date.parse("2026-12-23T20:59:55Z");
       const r = await run([status(503), ok], () => new Date(start + pauses.reduce((a, b) => a + b, 0)));

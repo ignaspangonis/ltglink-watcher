@@ -42,7 +42,9 @@ async function withRetries(request, sleep, mayRetry = () => true) {
 }
 
 async function read(res) {
-  return { status: res.status, ok: res.ok, text: await res.text() };
+  // A refusal stays a refusal even if its text breaks off.
+  const text = res.ok ? await res.text() : await res.text().catch(() => "");
+  return { status: res.status, ok: res.ok, text };
 }
 
 export async function oidcToken(env, fetchFn = fetch, sleep = realSleep) {
