@@ -52,7 +52,8 @@ so there is no shared key. It needs one repo secret, `SITE_URL`, and does
 nothing without it. Its logs show only counts and HTTP statuses.
 
 Each run checks once and starts the next one about 10 minutes later. There are
-no checks from 23:00 to 8:00 in Vilnius. The wait uses two environments with a
+no checks from 23:00 to 8:00 in Vilnius. Server errors and lost connections get
+up to two more tries. A refusal (403) waits for the next run. The wait uses two environments with a
 wait timer, `wait-10-minutes` (10) and `wait-1-hour` (60, at night), so no
 machine sits idle. Without the timers it still works, but the machine waits.
 
