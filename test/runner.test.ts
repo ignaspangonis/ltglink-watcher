@@ -95,13 +95,38 @@ describe("runner", () => {
       assert.equal(down.tries(), 3);
     });
 
+    test("a connection lost while reading the answer is retried", async () => {
+      const cut = () => new Response(new ReadableStream({ start: (c) => c.error(new TypeError("cut off")) }));
+      const r = await run([cut, ok]);
+      assert.deepEqual(r.statuses, [200]);
+      assert.equal(r.tries(), 2);
+    });
+
+    test("stops retrying after 5 minutes, but still tries each search and posts the results", async () => {
+      let ms = noon().getTime();
+      const urls = Array.from({ length: 15 }, (_, i) => `${LTG}&n=${i}`);
+      const f = fake(urls, status(503));
+      const statuses = await tick(env, f.fetchFn, () => new Date(ms), async (p: number) => void (ms += p));
+      assert.equal(statuses.length, 15);
+      assert.equal(f.posted().length, 15);
+      assert.ok(ms - noon().getTime() <= 330_000, String(ms - noon().getTime()));
+    });
+
+    test("says when each answered try started", async () => {
+      let ms = noon().getTime();
+      let n = 0;
+      const f = fake([LTG], () => (n++ ? ok() : status(503)()));
+      await tick(env, f.fetchFn, () => new Date(ms), async (p: number) => void (ms += p));
+      assert.equal(f.posted()[0].startedAt, "2026-12-23T12:00:10.000Z");
+    });
+
     test("a refusal is not retried", async () => {
       for (const code of [403, 429]) assert.equal((await run([status(code), ok])).tries(), 1);
     });
 
     test("does not retry into the night", async () => {
-      const times = ["2026-12-23T20:59:59Z", "2026-12-23T21:00:09Z"];
-      const r = await run([status(503), ok], () => new Date(times.shift() ?? "2026-12-23T21:00:30Z"));
+      const start = Date.parse("2026-12-23T20:59:55Z");
+      const r = await run([status(503), ok], () => new Date(start + pauses.reduce((a, b) => a + b, 0)));
       assert.deepEqual(r.statuses, [503]);
       assert.equal(r.tries(), 1);
     });
@@ -125,8 +150,8 @@ describe("runner", () => {
 
   test("stops searching when the night starts in the middle of a run", async () => {
     const f = fake([LTG, `${LTG}&y=2`], () => Response.json({ Journeys: [] }));
-    const times = ["2026-12-23T20:59:59Z", "2026-12-23T21:00:00Z"];
-    assert.deepEqual(await tick(env, f.fetchFn, () => new Date(times.shift()!)), [200]);
+    const now = () => new Date(f.calls.some((c) => c.url === LTG) ? "2026-12-23T21:00:00Z" : "2026-12-23T20:59:59Z");
+    assert.deepEqual(await tick(env, f.fetchFn, now), [200]);
     assert.equal(f.posted().length, 1, "what was already found is still sent");
   });
 

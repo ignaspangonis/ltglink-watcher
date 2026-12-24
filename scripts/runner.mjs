@@ -14,33 +14,45 @@ const TIMEOUT_MS = 20_000;
 const RETRY_PAUSES_MS = [10_000, 20_000];
 const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** With many searches failing, stop retrying, so the results are posted before the job's time limit. */
+const RETRY_FOR_MS = 5 * 60_000;
+
 /**
  * Up to two more tries after a server error or a lost connection. Other answers count as
- * answers: a refusal (403, 429) means no, so it waits for the next run.
+ * answers: a refusal (403, 429) means no, so it waits for the next run. `request` returns
+ * the status and the whole body, so a connection lost half-way through is retried too.
  */
 async function withRetries(request, sleep, mayRetry = () => true) {
   for (let attempt = 0; ; attempt++) {
-    const last = attempt >= RETRY_PAUSES_MS.length;
+    let answer, error;
     try {
-      const res = await request();
-      if (res.status < 500 || last) return res;
-      await sleep(RETRY_PAUSES_MS[attempt]);
-      if (!mayRetry()) return res;
+      answer = await request();
     } catch (err) {
-      if (last) throw err;
-      await sleep(RETRY_PAUSES_MS[attempt]);
-      if (!mayRetry()) throw err;
+      error = err;
     }
+    let retry = (error || answer.status >= 500) && attempt < RETRY_PAUSES_MS.length && mayRetry();
+    if (retry) {
+      await sleep(RETRY_PAUSES_MS[attempt]);
+      retry = mayRetry(); // the night may have started
+    }
+    if (retry) continue;
+    if (error) throw error;
+    return answer;
   }
+}
+
+async function read(res) {
+  return { status: res.status, ok: res.ok, text: await res.text() };
 }
 
 export async function oidcToken(env, fetchFn = fetch, sleep = realSleep) {
   const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
   url.searchParams.set("audience", AUDIENCE);
   const headers = { Authorization: `Bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` };
-  const res = await withRetries(() => fetchFn(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) }), sleep);
+  const get = async () => read(await fetchFn(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) }));
+  const res = await withRetries(get, sleep);
   if (!res.ok) throw new Error(`token request returned ${res.status}`);
-  return (await res.json()).value;
+  return JSON.parse(res.text).value;
 }
 
 /** Only the fields the site reads, to keep its work small. */
@@ -60,20 +72,23 @@ export function trim(text) {
   });
 }
 
-async function search(url, fetchFn, clock, sleep) {
+async function search(url, fetchFn, clock, sleep, retryUntil) {
+  let startedAt; // of the last try, so the site can tell which answer is newer
   try {
-    const request = () =>
-      fetchFn(url, {
+    const request = async () => {
+      startedAt = clock().toISOString();
+      const res = await fetchFn(url, {
         headers: { Accept: "application/json", "User-Agent": USER_AGENT },
         redirect: "error",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-    const res = await withRetries(request, sleep, () => !isQuiet(clock()));
-    const text = await res.text();
-    return { url, status: res.status, body: res.ok ? trim(text) : text.slice(0, 200) };
+      return read(res);
+    };
+    const res = await withRetries(request, sleep, () => !isQuiet(clock()) && clock().getTime() < retryUntil);
+    return { url, startedAt, status: res.status, body: res.ok ? trim(res.text) : res.text.slice(0, 200) };
   } catch (err) {
     // The name only: a message could contain the URL.
-    return { url, status: 0, body: `no usable answer (${err.name})` };
+    return { url, startedAt, status: 0, body: `no usable answer (${err.name})` };
   }
 }
 
@@ -81,17 +96,17 @@ async function search(url, fetchFn, clock, sleep) {
 export async function tick(env, fetchFn = fetch, clock = () => new Date(), sleep = realSleep) {
   const site = env.SITE_URL.replace(/\/+$/, "");
   const auth = { Authorization: `Bearer ${await oidcToken(env, fetchFn, sleep)}` };
-  const list = await withRetries(
-    () => fetchFn(`${site}/api/runner/jobs`, { headers: auth, signal: AbortSignal.timeout(TIMEOUT_MS) }),
-    sleep,
-  );
+  const getJobs = async () =>
+    read(await fetchFn(`${site}/api/runner/jobs`, { headers: auth, signal: AbortSignal.timeout(TIMEOUT_MS) }));
+  const list = await withRetries(getJobs, sleep);
   if (!list.ok) throw new Error(`site returned ${list.status} for the job list`);
-  const { jobs } = await list.json();
+  const { jobs } = JSON.parse(list.text);
 
   const results = [];
+  const retryUntil = clock().getTime() + RETRY_FOR_MS;
   for (const { url } of jobs) {
     if (isQuiet(clock())) break;
-    if (url.startsWith(LTG_PREFIX)) results.push(await search(url, fetchFn, clock, sleep));
+    if (url.startsWith(LTG_PREFIX)) results.push(await search(url, fetchFn, clock, sleep, retryUntil));
   }
   if (results.length > 0) {
     const post = await fetchFn(`${site}/api/runner/results`, {
